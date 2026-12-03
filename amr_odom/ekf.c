@@ -173,10 +173,29 @@ bool amr_ekf_update_imu_yaw(amr_ekf_t *f, float yaw_imu)
 	if (!f->yaw_offset_valid) {
 		f->yaw_offset = amr_wrap_pi(f->s[AMR_EKF_YAW] - yaw_imu);
 		f->yaw_offset_valid = true;
+		f->yaw_reject_run = 0;
 		return true;
 	}
-	return update_scalar(f, AMR_EKF_YAW, amr_wrap_pi(yaw_imu + f->yaw_offset), f->cfg.yaw_std,
-			     true);
+	if (update_scalar(f, AMR_EKF_YAW, amr_wrap_pi(yaw_imu + f->yaw_offset), f->cfg.yaw_std,
+			  true)) {
+		f->yaw_reject_run = 0;
+		return true;
+	}
+	/* Muchos seguidos fuera de la compuerta: la BNO080 se reinició (su yaw vuelve a 0) o
+	 * saltó. Sin esto la varianza del yaw crecía hasta que la compuerta aceptaba y el yaw
+	 * de la odometría saltaba de golpe (AMCL se perdía, 2 dic 2026). */
+	if (++f->yaw_reject_run >= AMR_EKF_YAW_REREF_AFTER) {
+		f->yaw_offset = amr_wrap_pi(f->s[AMR_EKF_YAW] - yaw_imu);
+		f->yaw_reject_run = 0;
+		f->yaw_rerefs++;
+	}
+	return false;
+}
+
+void amr_ekf_rereference_imu_yaw(amr_ekf_t *f)
+{
+	f->yaw_offset_valid = false;
+	f->yaw_reject_run = 0;
 }
 
 void amr_ekf_variances(const amr_ekf_t *f, float out[6])
