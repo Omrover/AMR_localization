@@ -45,7 +45,13 @@ typedef struct {
 	float yaw_offset;       /* yaw_odom = yaw_imu + offset */
 	bool yaw_offset_valid;
 	uint32_t rejected;      /* mediciones descartadas por la compuerta */
+	uint16_t yaw_reject_run; /* yaws de la IMU seguidos fuera de la compuerta */
+	uint32_t yaw_rerefs;    /* veces que se re-referenció el yaw de la IMU */
 } amr_ekf_t;
+
+/* Yaws de la IMU seguidos fuera de la compuerta que se toman como reinicio de la BNO080
+ * (su Game Rotation Vector vuelve a 0): se re-referencia el offset al yaw del filtro. */
+#define AMR_EKF_YAW_REREF_AFTER 25
 
 void amr_ekf_default_cfg(amr_ekf_cfg_t *cfg);
 void amr_ekf_init(amr_ekf_t *f, const amr_ekf_cfg_t *cfg);
@@ -56,6 +62,9 @@ void amr_ekf_predict(amr_ekf_t *f, float dt);
 int amr_ekf_update_wheels(amr_ekf_t *f, float vx, float vy, float wz);
 bool amr_ekf_update_gyro(amr_ekf_t *f, float wz);
 bool amr_ekf_update_imu_yaw(amr_ekf_t *f, float yaw_imu);
+/* La IMU volvió tras un hueco o se reinició: el siguiente yaw fija un offset nuevo con el
+ * yaw actual del filtro (sin salto). */
+void amr_ekf_rereference_imu_yaw(amr_ekf_t *f);
 /* Varianzas (x, y, yaw, vx, vy, wz) para llc/odom.cov. */
 void amr_ekf_variances(const amr_ekf_t *f, float out[6]);
 

@@ -218,6 +218,42 @@ static void test_reset_and_offset(void)
 	CHECK(NEAR(amr_wrap_pi(f.s[AMR_EKF_YAW] - 3.2f), 0.0, 0.01));
 }
 
+static void test_imu_reset_rereferences_without_jump(void)
+{
+	amr_ekf_t f;
+	amr_ekf_cfg_t cfg;
+
+	amr_ekf_default_cfg(&cfg);
+	amr_ekf_init(&f, &cfg);
+	amr_ekf_reset(&f, 0.0f, 0.0f, 0.5f);
+	CHECK(amr_ekf_update_imu_yaw(&f, -2.0f));
+	for (int i = 0; i < 20; i++) {
+		amr_ekf_predict(&f, 0.01f);
+		amr_ekf_update_gyro(&f, 0.0f);
+		amr_ekf_update_imu_yaw(&f, -2.0f);
+	}
+	CHECK(NEAR(f.s[AMR_EKF_YAW], 0.5, 1e-3));
+	/* La BNO080 se reinicia: su yaw vuelve a 0 (offset viejo: 2.5 rad de diferencia).
+	 * El filtro no salta y, tras AMR_EKF_YAW_REREF_AFTER rechazos, toma referencia nueva. */
+	for (int i = 0; i < 400; i++) {
+		amr_ekf_predict(&f, 0.01f);
+		amr_ekf_update_gyro(&f, 0.0f);
+		amr_ekf_update_imu_yaw(&f, 0.0f);
+		CHECK(NEAR(f.s[AMR_EKF_YAW], 0.5, 0.01));
+	}
+	CHECK(f.yaw_rerefs == 1U);
+	/* Con la referencia nueva la IMU vuelve a mandar: gira 0.1 rad y el filtro la sigue. */
+	for (int i = 0; i < 100; i++) {
+		amr_ekf_predict(&f, 0.01f);
+		amr_ekf_update_imu_yaw(&f, 0.1f);
+	}
+	CHECK(NEAR(f.s[AMR_EKF_YAW], 0.6, 0.01));
+	/* Hueco de la IMU: re-referencia explícita, tampoco salta. */
+	amr_ekf_rereference_imu_yaw(&f);
+	CHECK(amr_ekf_update_imu_yaw(&f, 1.5f));
+	CHECK(NEAR(f.s[AMR_EKF_YAW], 0.6, 0.01));
+}
+
 static void test_gate_rejects_slip(void)
 {
 	amr_ekf_t f;
@@ -269,6 +305,7 @@ int main(void)
 	test_ekf_fusion();
 	test_reset_and_offset();
 	test_gate_rejects_slip();
+	test_imu_reset_rereferences_without_jump();
 	test_variances_positive();
 	if (failures == 0) {
 		printf("amr_odom: PASSED (0 failures)\n");
